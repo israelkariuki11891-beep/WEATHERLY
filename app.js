@@ -1,5 +1,5 @@
 /* =========================================
-   1. Application State & Persistence
+1. Application State & Persistence
    ========================================= */
 const STORAGE_KEYS = {
   unit: "weatherly_unit",
@@ -19,7 +19,7 @@ const state = {
   activeView: "dashboard",
   unit: localStorage.getItem(STORAGE_KEYS.unit) || "celsius",
   theme: localStorage.getItem(STORAGE_KEYS.theme) || "dark",
-  defaultCity: localStorage.getItem(STORAGE_KEYS.defaultCity) || "Nairobi",
+  defaultCity: localStorage.getItem(STORAGE_KEYS.defaultCity) || "Limuru",
   weatherData: null,
   map: null,
   baseLayer: null,
@@ -29,7 +29,7 @@ const state = {
 };
 
 /* =========================================
-   2. Custom Glowing Vector Weather Icons
+2. Custom Glowing Vector Weather Icons
    ========================================= */
 const WEATHER_SVGS = {
   clear: `<svg viewBox="0 0 64 64" fill="none">
@@ -66,7 +66,7 @@ const WEATHER_SVGS = {
 };
 
 /* =========================================
-   3. DOM Element References
+3. DOM Element References
    ========================================= */
 const dom = {
   navButtons: document.querySelectorAll(".nav-btn[data-view]"),
@@ -105,13 +105,15 @@ const dom = {
   dashMapCity: document.getElementById("dashMapCity"),
   dashRadarState: document.getElementById("dashRadarState"),
 
-  // Page 2: Current Weather Deep-Dive
+  // Page 2: Current Weather & 24h Hourly
   curConditionBadge: document.getElementById("curConditionBadge"),
   curCityName: document.getElementById("curCityName"),
   curPoeticSummary: document.getElementById("curPoeticSummary"),
   curWeatherIcon: document.getElementById("curWeatherIcon"),
   curTemp: document.getElementById("curTemp"),
   curFeelsInline: document.getElementById("curFeelsInline"),
+  hourlyChartWrap: document.getElementById("hourlyChartWrap"),
+  hourlyStrip: document.getElementById("hourlyStrip"),
   feelsLike: document.getElementById("feelsLike"),
   humidity: document.getElementById("humidity"),
   windSpeed: document.getElementById("windSpeed"),
@@ -132,7 +134,7 @@ const dom = {
 };
 
 /* =========================================
-   4. Multi-Page View Router
+4. Multi-Page View Router
    ========================================= */
 function switchView(viewName, updateHash = true) {
   const targetView = VALID_VIEWS.includes(viewName) ? viewName : "dashboard";
@@ -152,7 +154,6 @@ function switchView(viewName, updateHash = true) {
 
   window.scrollTo({ top: 0, behavior: "smooth" });
 
-  // Leaflet requires invalidateSize() after its container transitions from display:none
   if (targetView === "map" && state.map) {
     setTimeout(() => {
       state.map.invalidateSize();
@@ -164,7 +165,7 @@ function switchView(viewName, updateHash = true) {
 }
 
 /* =========================================
-   5. Helper Functions (Units, Weather Codes, Theme)
+5. Helper Functions (Units, Weather Codes, Theme)
    ========================================= */
 function formatTemp(celsiusValue) {
   if (celsiusValue === null || celsiusValue === undefined || Number.isNaN(celsiusValue)) {
@@ -262,7 +263,6 @@ function applyAppearanceTheme(choice) {
     btn.classList.toggle("active", btn.dataset.themeChoice === choice);
   });
 
-  // Sync Esri map tiles with current Dark or Light appearance
   if (state.baseLayer) {
     state.baseLayer.setUrl(TILE_URLS[resolvedTheme]);
   }
@@ -280,9 +280,9 @@ function formatClockTime(isoString) {
 }
 
 /* =========================================
-   6. Leaflet Map & RainViewer Radar
+6. Leaflet Map & RainViewer Radar
    ========================================= */
-function initMap(lat = -1.2864, lon = 36.8172) {
+function initMap(lat = -1.1026, lon = 36.6426) {
   if (typeof L === "undefined") {
     console.warn("Leaflet library unavailable offline.");
     return;
@@ -342,7 +342,7 @@ function updateMapLocation(lat, lon, label) {
 }
 
 /* =========================================
-   7. Geocoding, Reverse Geocoding & Weather
+7. Geocoding, Reverse Geocoding & Weather
    ========================================= */
 async function reverseGeocode(lat, lon) {
   try {
@@ -357,8 +357,7 @@ async function reverseGeocode(lat, lon) {
     const country = data.countryName;
     const label = [town, country].filter(Boolean).join(", ");
     return label || "My Location";
-  } catch (err) {
-    console.warn("Reverse geocoding fallback:", err);
+  } catch {
     return "My Location";
   }
 }
@@ -397,6 +396,7 @@ async function fetchWeatherByCoords(lat, lon, displayLabel = "Current Location")
       latitude: lat,
       longitude: lon,
       current: "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,visibility",
+      hourly: "temperature_2m,weather_code,precipitation_probability",
       daily: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max",
       timezone: "auto",
     });
@@ -411,6 +411,7 @@ async function fetchWeatherByCoords(lat, lon, displayLabel = "Current Location")
       lat,
       lon,
       current: data.current,
+      hourly: data.hourly,
       daily: data.daily,
     };
 
@@ -424,12 +425,126 @@ async function fetchWeatherByCoords(lat, lon, displayLabel = "Current Location")
 }
 
 /* =========================================
-   8. Render All Entity Pages
+8. Render 24-Hour SVG Curve & Hourly Strip
+   ========================================= */
+function extractNext24Hours(hourly, currentIsoTime) {
+  if (!hourly || !Array.isArray(hourly.time)) return [];
+
+  const currentPrefix = currentIsoTime ? currentIsoTime.slice(0, 13) : "";
+  let startIndex = hourly.time.findIndex((t) => t.startsWith(currentPrefix));
+  if (startIndex < 0) startIndex = 0;
+
+  const slices = [];
+  const endIndex = Math.min(startIndex + 24, hourly.time.length);
+  for (let i = startIndex; i < endIndex; i++) {
+    slices.push({
+      time: hourly.time[i],
+      tempC: hourly.temperature_2m[i],
+      code: hourly.weather_code[i],
+      pop: hourly.precipitation_probability?.[i] ?? 0,
+      isNow: i === startIndex,
+    });
+  }
+  return slices;
+}
+
+function renderHourlySection(hours) {
+  if (!hours || hours.length === 0) {
+    dom.hourlyChartWrap.innerHTML = "";
+    dom.hourlyStrip.innerHTML = "";
+    return;
+  }
+
+  const width = 920;
+  const height = 165;
+  const padX = 28;
+  const padTop = 30;
+  const padBottom = 26;
+  const plotW = width - padX * 2;
+  const plotH = height - padTop - padBottom;
+
+  const temps = hours.map((h) => h.tempC);
+  const minT = Math.min(...temps);
+  const maxT = Math.max(...temps);
+  const spanT = Math.max(maxT - minT, 1.5);
+
+  const points = hours.map((h, idx) => {
+    const x = padX + (idx / Math.max(hours.length - 1, 1)) * plotW;
+    const norm = (h.tempC - minT) / spanT;
+    const y = padTop + plotH - norm * plotH;
+    return { x, y, ...h };
+  });
+
+  // Smooth cubic bezier temperature curve
+  let linePath = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    const midX = ((p0.x + p1.x) / 2).toFixed(1);
+    linePath += ` C ${midX} ${p0.y.toFixed(1)}, ${midX} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+
+  const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${height - padBottom} L ${points[0].x.toFixed(1)} ${height - padBottom} Z`;
+
+  const precipBars = points
+    .map((pt) => {
+      const barH = (Math.min(Math.max(pt.pop, 0), 100) / 100) * (plotH * 0.65);
+      if (barH <= 1) return "";
+      return `<rect x="${(pt.x - 5).toFixed(1)}" y="${(height - padBottom - barH).toFixed(
+        1
+      )}" width="10" height="${barH.toFixed(1)}" rx="3" fill="rgba(56, 189, 248, 0.28)" />`;
+    })
+    .join("");
+
+  const tempNodes = points
+    .filter((_, idx) => idx % 3 === 0 || idx === points.length - 1)
+    .map((pt) => {
+      const hourLabel = pt.isNow ? "Now" : pt.time.slice(11, 16);
+      return `
+        <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.5" fill="#fbbf24" />
+        <text x="${pt.x.toFixed(1)}" y="${(pt.y - 9).toFixed(1)}" text-anchor="middle" fill="currentColor" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">${formatTemp(pt.tempC)}</text>
+        <text x="${pt.x.toFixed(1)}" y="${height - 6}" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="10">${hourLabel}</text>
+      `;
+    })
+    .join("");
+
+  dom.hourlyChartWrap.innerHTML = `
+    <svg class="hourly-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <linearGradient id="tempAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.32" />
+          <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.0" />
+        </linearGradient>
+      </defs>
+      ${precipBars}
+      <path d="${areaPath}" fill="url(#tempAreaGrad)" />
+      <path d="${linePath}" fill="none" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round" />
+      ${tempNodes}
+    </svg>
+  `;
+
+  dom.hourlyStrip.innerHTML = "";
+  hours.forEach((h) => {
+    const meta = getWeatherMeta(h.code);
+    const slot = document.createElement("div");
+    slot.className = `hourly-slot${h.isNow ? " now-slot" : ""}`;
+    slot.innerHTML = `
+      <span class="hourly-time">${h.isNow ? "Now" : h.time.slice(11, 16)}</span>
+      <span class="hourly-icon">${meta.svg}</span>
+      <span class="hourly-temp">${formatTemp(h.tempC)}</span>
+      <span class="hourly-pop">💧 ${h.pop}%</span>
+    `;
+    dom.hourlyStrip.appendChild(slot);
+  });
+}
+
+/* =========================================
+9. Render All Entity Pages
    ========================================= */
 function renderAllPages() {
   if (!state.weatherData) return;
 
-  const { locationName, lat, lon, current, daily } = state.weatherData;
+  const { locationName, lat, lon, current, hourly, daily } = state.weatherData;
   const meta = getWeatherMeta(current.weather_code);
 
   applyDynamicWeatherTheme(meta.themeClass);
@@ -465,7 +580,6 @@ function renderAllPages() {
   dom.dashMapCity.textContent = locationName;
   dom.dashRadarState.textContent = state.radarVisible ? "ACTIVE" : "PAUSED";
 
-  // Mini 3-day preview on Dashboard
   dom.dashMiniForecast.innerHTML = "";
   daily.time.slice(0, 3).forEach((dateStr, idx) => {
     const d = new Date(`${dateStr}T00:00:00`);
@@ -483,7 +597,7 @@ function renderAllPages() {
     dom.dashMiniForecast.appendChild(item);
   });
 
-  // --- Page 2: Current Weather Deep-Dive ---
+  // --- Page 2: Current Weather & 24h Curve ---
   dom.curConditionBadge.textContent = meta.label;
   dom.curCityName.textContent = locationName;
   dom.curPoeticSummary.textContent = meta.poetic;
@@ -496,6 +610,9 @@ function renderAllPages() {
   dom.uvIndex.textContent = uvText;
   dom.visibility.textContent = visKm;
   dom.sunTimes.textContent = sunText;
+
+  const next24 = extractNext24Hours(hourly, current.time);
+  renderHourlySection(next24);
 
   // --- Page 3: 7-Day Forecast ---
   const weekMin = Math.min(...daily.temperature_2m_min);
@@ -544,7 +661,7 @@ function renderAllPages() {
 }
 
 /* =========================================
-   9. Settings & Event Listeners
+10. Settings & Event Listeners
    ========================================= */
 function syncSettingsUI() {
   dom.unitButtons.forEach((btn) => {
@@ -670,7 +787,7 @@ function bindEvents() {
 }
 
 /* =========================================
-   10. Initialize Application
+11. Initialize Application
    ========================================= */
 function init() {
   syncSettingsUI();
