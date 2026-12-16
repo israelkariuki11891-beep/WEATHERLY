@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weatherly - Weather Dashboard</title>
+
+  <!-- Artistic Google Font Pairing: Syne + Instrument Serif + Plus Jakarta Sans + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <!-- App Styles -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="weather-clear">
+  <!-- Animated Ambient Background Orbs -->
+  <div class="ambient-canvas" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="app-layout">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand" data-go-view="dashboard" role="button" tabindex="0">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-name">Weatherly</span>
+          <span class="brand-tag">ATMOSPHERIC STUDIO</span>
+        </div>
+      </div>
+
+      <nav class="nav-menu" aria-label="Primary Pages">
+        <button type="button" class="nav-btn active" data-view="dashboard">
+          <span class="nav-dot"></span> Dashboard
+        </button>
+        <button type="button" class="nav-btn" data-view="current">
+          <span class="nav-dot"></span> Current Weather
+        </button>
+        <button type="button" class="nav-btn" data-view="forecast">
+          <span class="nav-dot"></span> 7-Day Forecast
+        </button>
+        <button type="button" class="nav-btn" data-view="map">
+          <span class="nav-dot"></span> Live Radar Map
+        </button>
+
+        <div class="nav-divider"></div>
+
+        <button type="button" class="nav-btn action-btn" id="myLocationBtn">
+          <span>📍</span> My Location
+        </button>
+        <button type="button" class="nav-btn action-btn" id="openSettingsBtn">
+          <span>⚙️</span> Settings
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="coord-chip" id="sidebarCoords">LAT -- • LON --</span>
+      </div>
+    </aside>
+
+    <!-- Main Multi-Page Workspace -->
+    <main class="main-content">
+      <!-- Persistent Top Search Bar -->
+      <header class="topbar" id="topbar">
+        <form class="search-form" id="searchForm">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="text"
+            id="cityInput"
+            placeholder="Search any city worldwide (e.g., Limuru, Tokyo, London)..."
+            autocomplete="off"
+            required
+          />
+          <button type="submit" id="searchBtn">Explore</button>
+        </form>
+        <div class="status-badge" id="statusMessage">Ready</div>
+      </header>
+
+      <!-- =====================================
+           PAGE 1: DASHBOARD OVERVIEW
+           ===================================== -->
+      <section class="page-view active" id="view-dashboard">
+        <div class="page-banner">
+          <div>
+            <span class="eyebrow-tag">COMMAND OVERVIEW</span>
+            <h2 class="page-title">Atmospheric Snapshot</h2>
+          </div>
+          <p class="editorial-note" id="dashEditorialNote">Live conditions & weekly trajectory</p>
+        </div>
+
+        <!-- Overview Hero Card -->
+        <div class="card hero-card">
+          <div class="hero-top">
+            <div class="location-block">
+              <span class="condition-pill" id="dashConditionBadge">CLEAR SKY</span>
+              <h1 class="display-city" id="dashCityName">--</h1>
+              <p class="editorial-subtitle" id="dashDescription">Fetching atmospheric telemetry...</p>
+            </div>
+
+            <div class="hero-temp-cluster">
+              <div class="hero-icon-wrapper" id="dashWeatherIcon"></div>
+              <div class="temp-readout">
+                <span class="temp-value mono-num" id="dashCurrentTemp">--°</span>
+                <span class="feels-inline">Feels like <strong class="mono-num" id="dashFeelsLike">--°</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="quick-vitals-strip">
+            <div class="vital-pill">
+              <span>Humidity</span>
+              <strong class="mono-num" id="dashHumidity">--%</strong>
+            </div>
+            <div class="vital-pill">
+              <span>Wind</span>
+              <strong class="mono-num" id="dashWind">-- km/h</strong>
+            </div>
+            <div class="vital-pill">
+              <span>UV Peak</span>
+              <strong class="mono-num" id="dashUv">--</strong>
+            </div>
+            <div class="vital-pill">
+              <span>Daylight</span>
+              <strong class="mono-num" id="dashSun">-- / --</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Entity Navigation Portal Cards -->
+        <div class="portal-grid">
+          <article class="card portal-card">
+            <div class="portal-head">
+              <div>
+                <span class="eyebrow-tag">TELEMETRY</span>
+                <h3>Current Conditions</h3>
+              </div>
+              <button type="button" class="link-pill" data-go-view="current">Open Page →</button>
+            </div>
+            <p class="portal-copy">
+              Inspect full atmospheric metrics, visibility distance, feels-like index, and solar daylight progression.
+            </p>
+            <div class="portal-stat-row">
+              <span>Visibility: <strong class="mono-num" id="dashVisibility">-- km</strong></span>
+              <span>Range: <strong class="mono-num" id="dashHiLo">-- / --</strong></span>
+            </div>
+          </article>
+
+          <article class="card portal-card">
+            <div class="portal-head">
+              <div>
+                <span class="eyebrow-tag">EXTENDED</span>
+                <h3>7-Day Outlook</h3>
+              </div>
+              <button type="button" class="link-pill" data-go-view="forecast">Open Page →</button>
+            </div>
+            <div class="mini-forecast-list" id="dashMiniForecast">
+              <!-- First 3 days injected by app.js -->
+            </div>
+          </article>
+
+          <article class="card portal-card">
+            <div class="portal-head">
+              <div>
+                <span class="eyebrow-tag">SATELLITE & RADAR</span>
+                <h3>Precipitation Map</h3>
+              </div>
+              <button type="button" class="link-pill" data-go-view="map">Open Page →</button>
+            </div>
+            <p class="portal-copy">
+              Explore live RainViewer cloud and rainfall overlays centered on <strong id="dashMapCity">--</strong>.
+            </p>
+            <div class="portal-stat-row">
+              <span>Radar Layer: <strong class="mono-num" id="dashRadarState">ACTIVE</strong></span>
+              <span>Source: <strong>OpenStreetMap</strong></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- =====================================
+           PAGE 2: CURRENT WEATHER DEEP-DIVE
+           ===================================== -->
+      <section class="page-view" id="view-current">
+        <div class="page-banner">
+          <div>
+            <span class="eyebrow-tag">LIVE TELEMETRY</span>
+            <h2 class="page-title">Current Weather</h2>
+          </div>
+          <button type="button" class="ghost-btn" data-go-view="dashboard">← Back to Overview</button>
+        </div>
+
+        <div class="card hero-card current-solo-hero">
+          <div class="hero-top">
+            <div class="location-block">
+              <span class="condition-pill" id="curConditionBadge">CLEAR SKY</span>
+              <h1 class="display-city" id="curCityName">--</h1>
+              <p class="editorial-subtitle" id="curPoeticSummary">Atmospheric conditions are stabilizing.</p>
+            </div>
+
+            <div class="hero-temp-cluster">
+              <div class="hero-icon-wrapper" id="curWeatherIcon"></div>
+              <div class="temp-readout">
+                <span class="temp-value mono-num" id="curTemp">--°</span>
+                <span class="feels-inline">Apparent temp <strong class="mono-num" id="curFeelsInline">--°</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6 Detailed Color-Coded Telemetry Cards -->
+          <div class="metrics-grid">
+            <div class="metric-item accent-amber">
+              <div class="metric-head">
+                <span class="metric-badge">🌡️</span>
+                <span class="metric-label">Feels Like</span>
+              </div>
+              <span class="metric-val mono-num" id="feelsLike">--°</span>
+              <span class="metric-note" id="feelsNote">Thermal comfort index</span>
+            </div>
+
+            <div class="metric-item accent-cyan">
+              <div class="metric-head">
+                <span class="metric-badge">💧</span>
+                <span class="metric-label">Humidity</span>
+              </div>
+              <span class="metric-val mono-num" id="humidity">--%</span>
+              <span class="metric-note" id="humidityNote">Relative moisture</span>
+            </div>
+
+            <div class="metric-item accent-emerald">
+              <div class="metric-head">
+                <span class="metric-badge">💨</span>
+                <span class="metric-label">Wind Speed</span>
+              </div>
+              <span class="metric-val mono-num" id="windSpeed">-- km/h</span>
+              <span class="metric-note" id="windNote">10m surface airflow</span>
+            </div>
+
+            <div class="metric-item accent-orange">
+              <div class="metric-head">
+                <span class="metric-badge">☀️</span>
+                <span class="metric-label">UV Index</span>
+              </div>
+              <span class="metric-val mono-num" id="uvIndex">--</span>
+              <span class="metric-note" id="uvNote">Peak solar radiation</span>
+            </div>
+
+            <div class="metric-item accent-violet">
+              <div class="metric-head">
+                <span class="metric-badge">👁️</span>
+                <span class="metric-label">Visibility</span>
+              </div>
+              <span class="metric-val mono-num" id="visibility">-- km</span>
+              <span class="metric-note" id="visibilityNote">Horizontal clarity</span>
+            </div>
+
+            <div class="metric-item accent-rose">
+              <div class="metric-head">
+                <span class="metric-badge">🌅</span>
+                <span class="metric-label">Sunrise / Sunset</span>
+              </div>
+              <span class="metric-val mono-num" id="sunTimes">-- / --</span>
+              <span class="metric-note">Local solar cycle</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================
+           PAGE 3: 7-DAY FORECAST
+           ===================================== -->
+      <section class="page-view" id="view-forecast">
+        <div class="page-banner">
+          <div>
+            <span class="eyebrow-tag">EXTENDED TRAJECTORY</span>
+            <h2 class="page-title">7-Day Forecast</h2>
+          </div>
+          <button type="button" class="ghost-btn" data-go-view="dashboard">← Back to Overview</button>
+        </div>
+
+        <!-- Weekly Highlights Strip -->
+        <div class="forecast-summary-grid">
+          <div class="card summary-chip">
+            <span class="eyebrow-tag">LOCATION</span>
+            <strong class="summary-title" id="fcCityName">--</strong>
+          </div>
+          <div class="card summary-chip">
+            <span class="eyebrow-tag">WEEKLY PEAK</span>
+            <strong class="summary-title mono-num" id="fcWeekHigh">--°</strong>
+          </div>
+          <div class="card summary-chip">
+            <span class="eyebrow-tag">WEEKLY LOW</span>
+            <strong class="summary-title mono-num" id="fcWeekLow">--°</strong>
+          </div>
+        </div>
+
+        <section class="card forecast-card">
+          <div class="section-header">
+            <h3>Daily Temperature Range & Conditions</h3>
+            <span class="section-hint">Proportional Weekly Scale</span>
+          </div>
+          <div class="forecast-list" id="forecastList">
+            <!-- All 7 forecast rows injected by app.js -->
+          </div>
+        </section>
+      </section>
+
+      <!-- =====================================
+           PAGE 4: LIVE RADAR MAP
+           ===================================== -->
+      <section class="page-view" id="view-map">
+        <div class="page-banner">
+          <div>
+            <span class="eyebrow-tag">GEOSPATIAL RADAR</span>
+            <h2 class="page-title">Live Weather Radar</h2>
+          </div>
+          <div class="map-banner-actions">
+            <button type="button" class="toggle-radar-btn active" id="toggleRadarBtn">
+              <span class="pulse-dot"></span> Radar: ON
+            </button>
+            <button type="button" class="ghost-btn" data-go-view="dashboard">← Overview</button>
+          </div>
+        </div>
+
+        <section class="card map-card full-map-card">
+          <div class="map-meta-bar">
+            <span class="editorial-subtitle" id="mapLocationLabel">Centered on --</span>
+            <span class="mono-num map-coords-badge" id="mapCoordsBadge">-- , --</span>
+          </div>
+          <div id="weatherMap"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings Modal Overlay -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="settings-panel">
+      <div class="settings-header">
+        <div>
+          <h2 id="settingsTitle">Dashboard Settings</h2>
+          <p class="settings-subtitle">Customize units, appearance, and startup city</p>
+        </div>
+        <button type="button" class="close-btn" id="closeSettingsBtn" aria-label="Close Settings">✕</button>
+      </div>
+
+      <div class="settings-body">
+        <!-- A. Temperature Unit -->
+        <div class="settings-group">
+          <label class="group-title">Temperature Unit</label>
+          <div class="segmented-control" id="unitControl">
+            <button type="button" class="seg-btn active" data-unit="celsius">Celsius (°C)</button>
+            <button type="button" class="seg-btn" data-unit="fahrenheit">Fahrenheit (°F)</button>
+          </div>
+        </div>
+
+        <!-- B. Appearance -->
+        <div class="settings-group">
+          <label class="group-title">Appearance</label>
+          <div class="segmented-control" id="themeControl">
+            <button type="button" class="seg-btn active" data-theme-choice="dark">Dark</button>
+            <button type="button" class="seg-btn" data-theme-choice="light">Light</button>
+            <button type="button" class="seg-btn" data-theme-choice="system">System</button>
+          </div>
+        </div>
+
+        <!-- C. Preferences -->
+        <div class="settings-group">
+          <label class="group-title" for="defaultCityInput">Default City</label>
+          <div class="preference-row">
+            <input
+              type="text"
+              id="defaultCityInput"
+              placeholder="e.g., Limuru"
+              autocomplete="off"
+            />
+            <button type="button" class="primary-btn" id="savePreferencesBtn">
+              Save Preferences
+            </button>
+          </div>
+          <p class="feedback-msg" id="preferencesFeedback" aria-live="polite"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <!-- App Logic -->
+  <script src="app.js"></script>
+</body>
+</html>
